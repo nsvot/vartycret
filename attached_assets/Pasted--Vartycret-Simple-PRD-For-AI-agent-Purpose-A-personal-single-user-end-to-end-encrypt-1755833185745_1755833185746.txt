@@ -1,0 +1,68 @@
+# Vartycret — Simple PRD (For AI agent)
+
+**Purpose:**
+A personal, single‑user, end‑to‑end encrypted document app (like Google Docs) with a dark UI. Only the owner can read content. No collaboration, no tracking, minimal server metadata.
+
+**Key constraints:**
+
+* Single owner only — no sharing or collaboration.
+* Google Sign‑In (OAuth) only for authentication; store only a non‑reversible hashed mapping to the Google id.
+* Client‑side encryption (E2EE): server stores ciphertext only. If passphrase/local key lost, data is unrecoverable.
+* Dark theme UI only.
+
+**MVP features:**
+
+* Rich text editor: bold, italic, underline, headings, lists, blockquote, code, links, inline images (upload), drag‑drop.
+* Autosave (debounced + interval) with save status UI.
+* Attach images/files as encrypted blobs.
+* Folder management with user‑configurable TTL (days). If no file is created or edited within TTL → soft‑delete → permanent delete after undoWindow.
+* Export encrypted backup; export decrypted plaintext only after user unlocks locally.
+
+**Encryption & keys (brief):**
+
+* Client derives a master key from a user passphrase (Argon2id recommended) or stores a local master key (IndexedDB) at user's choice.
+* Each document has a CEK (content encryption key); CEK is encrypted with master key and stored server‑side.
+* Use AES‑GCM (256) for content and attachment encryption. Use unique IVs.
+* Server never receives plaintext or raw keys.
+
+**Folder TTL behavior:**
+
+* Each folder has `ttlDays` and `lastActivity` (UTC).
+* Update `lastActivity` on file create/edit. A daily job enqueues folders where now - lastActivity >= ttlDays.
+* Soft‑delete: mark `isSoftDeleted` + `softDeletedAt` (hidden from normal listing). Keep soft items for `undoWindow` (default 7 days). After `undoWindow`, permanently delete blobs and DB records.
+
+**Minimal API (required fields only):**
+
+* `POST /api/auth/google` — Google OAuth token; returns session token mapped to hashed user id.
+* `POST /api/folders` { `nameCiphertext`, `ttlDays` }
+* `PATCH /api/folders/:id/ttl` { `ttlDays` }
+* `POST /api/files` { `folderId`, `contentCiphertext`, `iv`, `cekEncrypted` }
+* `PATCH /api/files/:id` { `contentCiphertext`, `iv`, `cekEncrypted`, `version` }
+* `GET /api/folders` — returns folder records (ciphertext fields)
+* `GET /api/files?folderId=` — returns file records (ciphertext fields)
+* `POST /api/attachments` — upload encrypted blob; returns storage reference
+* `POST /api/folders/:id/trash` and `POST /api/folders/:id/restore`
+
+**Data model (summary):**
+
+* User: `_id`, `oauthUserHash`, `createdAt`
+* Folder: `_id`, `ownerHash`, `nameCiphertext`, `ttlDays`, `lastActivity`, `isSoftDeleted`, `softDeletedAt`
+* File: `_id`, `ownerHash`, `folderId`, `contentCiphertext`, `iv`, `cekEncrypted`, `attachments[]`, `version`, `createdAt`, `updatedAt`
+
+**Background jobs:**
+
+* Daily scanner: mark folders for soft‑delete.
+* Permanent cleaner: delete after `undoWindow` expires.
+
+**Security notes:**
+
+* Do not store email or profile data by default. Only store a hashed OAuth id for mapping.
+* Clear UI warnings about irrecoverability if passphrase/local key is lost.
+* Enforce strict CSP and sanitize editor inputs to reduce XSS risk.
+
+**Deliverable:**
+A concise PRD saved in this document for an AI agent to implement the MVP.
+
+---
+
+(End of simple PRD)
